@@ -71,6 +71,7 @@ const state = {
   quotationItemSort: { key: "category", direction: "asc" },
   quoteItemCreatedFromEquipment: false
 };
+let draggedQuotationRow = null;
 
 function esc(value) {
   return String(value ?? "")
@@ -117,14 +118,57 @@ function safeFilenamePart(value, fallback) {
     .trim() || fallback || "未命名";
 }
 function quotationFilename(q) {
-  const firstEventDate = Array.isArray(q.events)
-    ? q.events.map(event => event?.eventDate).find(Boolean)
-    : "";
-  return [
-    safeFilenamePart(q.number, "報價編號未填"),
-    safeFilenamePart(q.customerName, "客戶未填"),
-    `${safeFilenamePart(firstEventDate, "日期未填")}${safeFilenamePart(q.projectName, "活動名稱未填")}`
-  ].join("_");
+  return `${safeFilenamePart(q.number, "報價編號未填")} 曜炎報價單_${safeFilenamePart(q.customerName, "公司名稱未填")}_${safeFilenamePart(q.projectName, "專案名稱未填")}`;
+}
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+function downloadCsv(filename, headers, rows) {
+  const csv = [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  const source = String(text || "").replace(/^\ufeff/, "");
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') { cell += '"'; index += 1; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { row.push(cell); cell = ""; }
+    else if (char === "\n") { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
+    else cell += char;
+  }
+  if (cell || row.length) { row.push(cell.replace(/\r$/, "")); rows.push(row); }
+  return rows.filter(values => values.some(value => String(value).trim()));
+}
+function csvRecords(text) {
+  const rows = parseCsv(text);
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(value => String(value).trim());
+  return rows.slice(1).map((values, index) => ({
+    __line: index + 2,
+    ...Object.fromEntries(headers.map((header, column) => [header, String(values[column] ?? "").trim()]))
+  }));
+}
+function csvBoolean(value, fallback = false) {
+  const normalized = String(value ?? "").trim().toLocaleLowerCase("zh-Hant");
+  if (["1", "true", "yes", "y", "是", "勾選"].includes(normalized)) return true;
+  if (["0", "false", "no", "n", "否", "不勾選"].includes(normalized)) return false;
+  return fallback;
 }
 function timestampText(value) {
   if (!value) return "—";
@@ -302,7 +346,8 @@ function setMutationButtons() {
   const settings = [
     ["#quotationOpenCreate", canEdit(), "目前沒有管理報價的權限"],
     ["#customerOpenCreate", canManageCustomers(), "目前沒有管理客戶的權限"],
-    ["#quoteItemOpenCreate", canManageCatalog(), "目前沒有管理常用報價項目的權限"]
+    ["#quoteItemOpenCreate", canManageCatalog(), "目前沒有管理常用報價項目的權限"],
+    ["#quoteItemImportCsv", canManageCatalog(), "目前沒有管理常用報價項目的權限"]
   ];
   settings.forEach(([selector, allowed, message]) => {
     const button = $(selector);
@@ -508,6 +553,103 @@ async function saveQuoteItem() {
   }
 }
 
+const QUOTE_ITEM_CSV_HEADERS = ["項目ID", "類別", "項目名稱", "預設單價", "單位", "計價方式", "續日%", "套用計價至PDF", "連結設備ID", "連結設備名稱", "備註"];
+const CSV_CALC_MODE_LABELS = { auto50: "次日起50%", daily: "每日原價", custom: "自訂比例", manual: "人工小計", included: "免費／已含" };
+
+function exportQuoteItemsCsv() {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+  const rows = [...state.quotationItems]
+    .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
+    .map(item => [item.id, item.category || "", item.name || "", item.unitPrice || "", item.unit || "", CSV_CALC_MODE_LABELS[item.calcMode] || item.calcMode || "次日起50%", item.continuationRate ?? 50, (typeof item.applyPricingToPdf === "boolean" ? item.applyPricingToPdf : Boolean(item.equipmentId || item.equipmentName)) ? "是" : "否", item.equipmentId || "", quoteItemEquipmentName(item), item.note || ""]);
+  downloadCsv(`常用報價項目_${date}.csv`, QUOTE_ITEM_CSV_HEADERS, rows);
+}
+
+function csvCalcMode(value) {
+  const normalized = String(value || "").trim().replaceAll(" ", "").toLocaleLowerCase("zh-Hant");
+  const aliases = {
+    auto50: "auto50", "次日起50%": "auto50", "次日起50％": "auto50",
+    daily: "daily", 每日原價: "daily",
+    custom: "custom", 自訂比例: "custom",
+    manual: "manual", 人工小計: "manual",
+    included: "included", "免費／已含": "included", "免費/已含": "included"
+  };
+  return aliases[normalized] || "";
+}
+
+async function importQuoteItemsCsv(file) {
+  if (!file) return;
+  if (!canManageCatalog()) return alert("你目前沒有管理常用報價項目的權限");
+  const records = csvRecords(await file.text());
+  if (!records.length) return alert("CSV 沒有可匯入的資料");
+  const requiredHeaders = ["項目ID", "類別", "項目名稱", "預設單價", "單位", "計價方式", "續日%", "套用計價至PDF", "連結設備ID", "連結設備名稱", "備註"];
+  const missingHeaders = requiredHeaders.filter(header => !(header in records[0]));
+  if (missingHeaders.length) return alert(`CSV 缺少欄位：${missingHeaders.join("、")}\n\n請先從系統匯出最新範本，再於 Excel 修改。`);
+
+  const existingById = new Map(state.quotationItems.map(item => [item.id, item]));
+  const existingByKey = new Map(state.quotationItems.map(item => [`${String(item.category || "").trim().toLocaleLowerCase("zh-Hant")}\n${String(item.name || "").trim().toLocaleLowerCase("zh-Hant")}`, item]));
+  const equipmentById = new Map(state.equipment.map(item => [item.id, item]));
+  const equipmentByName = new Map(state.equipment.map(item => [String(item.name || "").trim().toLocaleLowerCase("zh-Hant"), item]));
+  const targets = [];
+  const errors = [];
+  const usedTargets = new Set();
+  records.forEach(record => {
+    const line = record.__line;
+    const suppliedId = String(record["項目ID"] || "").trim();
+    const category = String(record["類別"] || "").trim();
+    const name = String(record["項目名稱"] || "").trim();
+    if (!name) { errors.push(`第 ${line} 列：項目名稱不可空白`); return; }
+    const current = suppliedId ? existingById.get(suppliedId) : existingByKey.get(`${category.toLocaleLowerCase("zh-Hant")}\n${name.toLocaleLowerCase("zh-Hant")}`);
+    if (suppliedId && !current) { errors.push(`第 ${line} 列：找不到項目 ID ${suppliedId}`); return; }
+    const targetKey = current?.id || `new:${category}\n${name}`.toLocaleLowerCase("zh-Hant");
+    if (usedTargets.has(targetKey)) { errors.push(`第 ${line} 列：同一常用項目在 CSV 中重複出現`); return; }
+    usedTargets.add(targetKey);
+
+    const equipmentIdInput = String(record["連結設備ID"] || "").trim();
+    const equipmentNameInput = String(record["連結設備名稱"] || "").trim();
+    const equipment = equipmentIdInput ? equipmentById.get(equipmentIdInput) : equipmentNameInput ? equipmentByName.get(equipmentNameInput.toLocaleLowerCase("zh-Hant")) : null;
+    if (equipmentIdInput && !equipment) errors.push(`第 ${line} 列：找不到連結設備 ID ${equipmentIdInput}`);
+    else if (!equipmentIdInput && equipmentNameInput && !equipment) errors.push(`第 ${line} 列：找不到連結設備「${equipmentNameInput}」`);
+    const calcMode = csvCalcMode(record["計價方式"]);
+    if (!calcMode) errors.push(`第 ${line} 列：計價方式不正確`);
+    const payload = {
+      category,
+      name,
+      unitPrice: integerValue(record["預設單價"]),
+      unit: String(record["單位"] || "").trim(),
+      calcMode: calcMode || "auto50",
+      continuationRate: numberValue(record["續日%"]),
+      applyPricingToPdf: csvBoolean(record["套用計價至PDF"], Boolean(equipment)),
+      equipmentId: equipment?.id || "",
+      equipmentName: equipment?.name || "",
+      equipmentCategory: equipment?.category || "",
+      note: String(record["備註"] || "").trim(),
+      updatedAt: serverTimestamp(),
+      updatedBy: state.user?.uid || ""
+    };
+    targets.push({ current, payload, line });
+  });
+  if (errors.length) return alert(`匯入前檢查未通過：\n\n${[...new Set(errors)].slice(0, 15).map(error => `• ${error}`).join("\n")}`);
+  const creates = targets.filter(target => !target.current);
+  const updates = targets.filter(target => target.current);
+  if (!confirm(`將匯入 ${targets.length} 筆常用報價項目：新增 ${creates.length} 筆、更新 ${updates.length} 筆。\n\n未出現在 CSV 的既有項目不會被刪除。確定繼續？`)) return;
+  try {
+    const operations = targets.map(target => ({
+      ref: target.current ? doc(db, "quotationItems", target.current.id) : doc(collections.quotationItems),
+      data: { ...target.payload, ...(target.current ? {} : { createdAt: serverTimestamp(), createdBy: state.user?.uid || "" }) }
+    }));
+    for (let offset = 0; offset < operations.length; offset += 350) {
+      const batch = writeBatch(db);
+      operations.slice(offset, offset + 350).forEach(operation => batch.set(operation.ref, operation.data, { merge: true }));
+      await batch.commit();
+    }
+    await logAction({ action: "batch_update", module: "catalog", targetType: "quotationItemImport", targetId: "", targetName: `${targets.length} 筆常用報價項目`, summary: `CSV 匯入｜新增 ${creates.length}｜更新 ${updates.length}` });
+    alert(`匯入完成：新增 ${creates.length} 筆、更新 ${updates.length} 筆。`);
+  } catch (error) {
+    console.error(error);
+    alert("常用報價項目匯入失敗，資料未能完整寫入；請確認權限與網路狀態後重試。");
+  }
+}
+
 function renderQuoteItems() {
   const body = $("#quoteItemTableBody");
   if (!body) return;
@@ -669,6 +811,92 @@ function rowDataFromCatalog(item = {}, adjustmentType = "addition") {
   };
 }
 
+function equipmentForProjectUsage(usage = {}) {
+  return state.equipment.find(item => item.id === usage.equipmentId)
+    || state.equipment.find(item => String(item.name || "").trim() === String(usage.name || "").trim())
+    || null;
+}
+
+function catalogItemForEquipment(equipment, usage = {}) {
+  const name = String(equipment?.name || usage.name || "").trim();
+  return [...state.quotationItems]
+    .filter(item => (equipment?.id && item.equipmentId === equipment.id)
+      || (!item.equipmentId && String(item.equipmentName || "").trim() === name))
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true, sensitivity: "base" }))[0] || null;
+}
+
+function rowDataFromProjectEquipment(usage = {}, adjustmentType = "addition") {
+  const equipment = equipmentForProjectUsage(usage);
+  const catalogItem = catalogItemForEquipment(equipment, usage);
+  const base = catalogItem
+    ? rowDataFromCatalog(catalogItem, adjustmentType)
+    : rowDataFromCatalog({
+        category: equipment?.category || "設備",
+        name: equipment?.name || usage.name || "",
+        unit: "台",
+        calcMode: "auto50",
+        continuationRate: 50,
+        applyPricingToPdf: true,
+        equipmentId: equipment?.id || usage.equipmentId || "",
+        equipmentName: equipment?.name || usage.name || ""
+      }, adjustmentType);
+  return {
+    ...base,
+    qty: numberValue(usage.qty) || 1,
+    days: 1,
+    equipmentId: equipment?.id || base.equipmentId || usage.equipmentId || "",
+    equipmentName: equipment?.name || base.equipmentName || usage.name || ""
+  };
+}
+
+function projectEquipmentRows(project, adjustmentType = "addition") {
+  return (Array.isArray(project?.equipmentsUsed) ? project.equipmentsUsed : [])
+    .filter(usage => String(usage?.name || "").trim() && numberValue(usage?.qty) > 0)
+    .map(usage => rowDataFromProjectEquipment(usage, adjustmentType));
+}
+
+function isBlankQuotationLine(row) {
+  if (!row) return false;
+  const data = readRow(row);
+  return !data.name && !data.category && !data.unitPrice && !data.note && !data.catalogItemId && !data.equipmentId;
+}
+
+function syncProjectEquipmentImportButtons() {
+  const project = state.projects.find(item => item.id === $("#quotationProjectId")?.value);
+  const count = projectEquipmentRows(project).length;
+  [$("#quotationImportProjectEquipment"), $("#quotationImportProjectEquipmentAddition")].forEach(button => {
+    if (!button) return;
+    button.classList.toggle("hidden", !count);
+    button.textContent = count ? `帶入專案設備（${count} 項）` : "帶入專案設備";
+  });
+}
+
+function importProjectEquipmentToQuotation(adjustmentType = "addition", { silent = false } = {}) {
+  const project = state.projects.find(item => item.id === $("#quotationProjectId")?.value);
+  if (!project) {
+    if (!silent) alert("請先選擇連結專案");
+    return 0;
+  }
+  const candidates = projectEquipmentRows(project, adjustmentType);
+  const existingRows = quotationLineRows().map(readRow);
+  const additions = candidates.filter(candidate => !existingRows.some(existing =>
+    (candidate.equipmentId && existing.equipmentId === candidate.equipmentId)
+    || (!candidate.equipmentId && candidate.equipmentName && existing.equipmentName === candidate.equipmentName)
+    || (!candidate.equipmentId && !existing.equipmentId && candidate.name && existing.name === candidate.name)
+  ));
+  const host = quotationRowHost(adjustmentType);
+  $$(".quotation-line", host).filter(isBlankQuotationLine).forEach(row => row.remove());
+  additions.forEach(row => addQuotationRow(row, adjustmentType));
+  if (!quotationLineRows().length) addQuotationRow(rowDataFromCatalog({}, adjustmentType), adjustmentType);
+  recalcQuotation();
+  if (!silent) {
+    const unpriced = additions.filter(row => !row.unitPrice).length;
+    const skipped = candidates.length - additions.length;
+    alert(`已帶入 ${additions.length} 項專案設備${skipped ? `，略過 ${skipped} 項既有設備` : ""}${unpriced ? `；其中 ${unpriced} 項尚未連結常用報價項目，請補上單價` : ""}。`);
+  }
+  return additions.length;
+}
+
 function quotationRowHost(adjustmentType = "addition") {
   if (!isChangeOrder()) return $("#quotationRows");
   return adjustmentType === "reduction" ? $("#quotationReductionRows") : $("#quotationAdditionRows");
@@ -681,6 +909,7 @@ function quotationLineRows() {
 function addQuotationRow(data = {}, adjustmentType = data.adjustmentType || "addition") {
   const row = document.createElement("tr");
   row.className = "quotation-line";
+  row.draggable = false;
   row.dataset.rowId = data.id || uid();
   row.dataset.catalogItemId = data.catalogItemId || "";
   row.dataset.equipmentId = data.equipmentId || "";
@@ -705,7 +934,7 @@ function addQuotationRow(data = {}, adjustmentType = data.adjustmentType || "add
     <td><input class="input row-rate" type="number" min="0" step="1" value="${esc(data.continuationRate ?? 50)}" /></td>
     <td><div class="quote-subtotal-cell"><input class="input row-subtotal" inputmode="numeric" value="${mode === "included" ? "—" : esc(money(mode === "manual" ? data.manualSubtotal : pdfSubtotal))}" /><small class="row-original-subtotal">${applyPricingToPdf && pdfSubtotal !== originalSubtotal ? `原價 ${esc(money(originalSubtotal))}` : ""}</small></div><input class="row-deal-subtotal" type="hidden" value="${mode === "included" ? "0" : esc(money(dealSubtotal))}" /></td>
     <td><input class="input row-note" value="${esc(data.note || "")}" /></td>
-    <td><div class="quote-row-actions"><button class="quote-order-btn move-quote-row-up" type="button" title="上移" aria-label="上移報價項目">↑</button><button class="quote-order-btn move-quote-row-down" type="button" title="下移" aria-label="下移報價項目">↓</button><button class="remove-equip-row remove-quote-row" type="button" title="移除明細">✕</button></div></td>`;
+    <td><div class="quote-row-actions"><button class="quote-drag-handle" type="button" title="拖曳調整順序" aria-label="拖曳調整報價項目順序">⋮⋮</button><button class="remove-equip-row remove-quote-row" type="button" title="移除明細">✕</button></div></td>`;
   quotationRowHost(row.dataset.adjustmentType)?.appendChild(row);
   syncLineMode(row);
   recalcQuotation();
@@ -1004,7 +1233,11 @@ function resetQuotationForm(quotation = null, options = {}) {
   syncQuotationKindUi();
   const rows = quotation?.rows?.length ? quotation.rows : [];
   rows.forEach(row => addQuotationRow(row, row.adjustmentType || "addition"));
-  if (!rows.length) addQuotationRow(rowDataFromCatalog({}, "addition"), "addition");
+  if (!rows.length && project && quotationKind === "standard") {
+    projectEquipmentRows(project, "addition").forEach(row => addQuotationRow(row, "addition"));
+  }
+  if (!quotationLineRows().length) addQuotationRow(rowDataFromCatalog({}, "addition"), "addition");
+  syncProjectEquipmentImportButtons();
   recalcQuotation();
   state.quotationFormDirty = false;
 }
@@ -1792,6 +2025,7 @@ function renderAllQuoteModules() {
   renderQuotations();
   refreshProjectOptions();
   refreshEquipmentOptions();
+  syncProjectEquipmentImportButtons();
 }
 
 /* ------------------------- Events ------------------------- */
@@ -1829,6 +2063,13 @@ function bindEvents() {
   });
 
   $("#quoteItemOpenCreate")?.addEventListener("click", () => openQuoteItem());
+  $("#quoteItemExportCsv")?.addEventListener("click", exportQuoteItemsCsv);
+  $("#quoteItemImportCsv")?.addEventListener("click", () => $("#quoteItemImportFile")?.click());
+  $("#quoteItemImportFile")?.addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    await importQuoteItemsCsv(file);
+  });
   $("#quoteItemForm")?.addEventListener("submit", event => { event.preventDefault(); saveQuoteItem(); });
   $$('[data-quote-item-close],#quoteItemDrawerClose').forEach(button => button.addEventListener("click", () => closeDrawer("#quoteItemDrawer")));
   $("#quoteItemSearch")?.addEventListener("input", () => { state.quoteItemCurrentPage = 1; renderQuoteItems(); });
@@ -1951,6 +2192,7 @@ function bindEvents() {
   $("#quotationProjectId")?.addEventListener("change", event => {
     const project = state.projects.find(item => item.id === event.target.value);
     if (!project) {
+      syncProjectEquipmentImportButtons();
       recalcQuotation();
       return;
     }
@@ -1976,6 +2218,7 @@ function bindEvents() {
       $(".event-date", first).value = project.startDate || "";
       $(".event-setup", first).value = project.startDate && project.endDate ? `${project.startDate}–${project.endDate}` : "";
     }
+    syncProjectEquipmentImportButtons();
     recalcQuotation();
   });
   $("#quotationCustomerSearch")?.addEventListener("input", applyCustomerSearchSelection);
@@ -1996,6 +2239,8 @@ function bindEvents() {
   $("#quotationAddRow")?.addEventListener("click", () => addQuotationRow(rowDataFromCatalog()));
   $("#quotationAddAdditionRow")?.addEventListener("click", () => addQuotationRow(rowDataFromCatalog({}, "addition"), "addition"));
   $("#quotationAddReductionRow")?.addEventListener("click", () => addQuotationRow(rowDataFromCatalog({}, "reduction"), "reduction"));
+  $("#quotationImportProjectEquipment")?.addEventListener("click", () => importProjectEquipmentToQuotation("addition"));
+  $("#quotationImportProjectEquipmentAddition")?.addEventListener("click", () => importProjectEquipmentToQuotation("addition"));
   $("#quotationCatalogPicker")?.addEventListener("change", event => {
     const item = state.quotationItems.find(entry => entry.id === event.target.value);
     if (item) addQuotationRow(rowDataFromCatalog(item));
@@ -2013,17 +2258,58 @@ function bindEvents() {
   });
   $("#quotationForm")?.addEventListener("click", event => {
     const remove = event.target.closest(".remove-quote-row");
-    const moveUp = event.target.closest(".move-quote-row-up");
-    const moveDown = event.target.closest(".move-quote-row-down");
     const row = event.target.closest(".quotation-line");
     if (!row) return;
-    if (moveUp && row.previousElementSibling) row.parentElement.insertBefore(row, row.previousElementSibling);
-    else if (moveDown && row.nextElementSibling) row.parentElement.insertBefore(row.nextElementSibling, row);
-    else if (remove) {
+    if (remove) {
       row.remove();
       if (!quotationLineRows().length) addQuotationRow(rowDataFromCatalog({}, "addition"), "addition");
     } else return;
     recalcQuotation();
+  });
+  $("#quotationForm")?.addEventListener("pointerdown", event => {
+    const handle = event.target.closest(".quote-drag-handle");
+    const row = handle?.closest(".quotation-line");
+    if (row) row.draggable = true;
+  });
+  $("#quotationForm")?.addEventListener("dragstart", event => {
+    const row = event.target.closest(".quotation-line");
+    if (!row?.draggable) return event.preventDefault();
+    draggedQuotationRow = row;
+    row.classList.add("dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", row.dataset.rowId || "quotation-row");
+  });
+  $("#quotationForm")?.addEventListener("dragover", event => {
+    if (!draggedQuotationRow) return;
+    const target = event.target.closest(".quotation-line");
+    if (!target || target === draggedQuotationRow || target.parentElement !== draggedQuotationRow.parentElement) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const box = target.getBoundingClientRect();
+    target.parentElement.insertBefore(draggedQuotationRow, event.clientY < box.top + box.height / 2 ? target : target.nextElementSibling);
+  });
+  $("#quotationForm")?.addEventListener("drop", event => {
+    if (!draggedQuotationRow) return;
+    event.preventDefault();
+    state.quotationFormDirty = true;
+    recalcQuotation();
+  });
+  $("#quotationForm")?.addEventListener("dragend", () => {
+    if (draggedQuotationRow) {
+      draggedQuotationRow.classList.remove("dragging");
+      draggedQuotationRow.draggable = false;
+    }
+    draggedQuotationRow = null;
+  });
+  $("#quotationForm")?.addEventListener("keydown", event => {
+    const handle = event.target.closest(".quote-drag-handle");
+    const row = handle?.closest(".quotation-line");
+    if (!row || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "ArrowUp" && row.previousElementSibling) row.parentElement.insertBefore(row, row.previousElementSibling);
+    if (event.key === "ArrowDown" && row.nextElementSibling) row.parentElement.insertBefore(row.nextElementSibling, row);
+    state.quotationFormDirty = true;
+    handle.focus();
   });
   $("#quotationForm")?.addEventListener("input", event => {
     state.quotationFormDirty = true;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>曜炎創意娛樂｜專案 & 設備 Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="styles.css?v=phase3-v14-3" />
+  <link rel="stylesheet" href="styles.css?v=phase3-v14-4" />
 </head>
 
 <body>
@@ -341,8 +341,13 @@
     <!-- ===================== 常用報價項目 ===================== -->
     <section id="tab-quotation-items" class="tab-panel">
       <div class="panel-head">
-        <div><h2>常用報價項目</h2><p class="hint">作為建立報價時的預設值；點選表格欄位可排序，歷史報價仍保存建立當下的快照。</p></div>
-        <button id="quoteItemOpenCreate" class="btn primary" type="button">＋ 新增項目</button>
+        <div><h2>常用報價項目</h2><p class="hint">作為建立報價時的預設值；大量更新請先匯出 CSV，於 Excel 修改後再匯入。歷史報價仍保存建立當下的快照。</p></div>
+        <div class="panel-actions catalog-data-actions">
+          <button id="quoteItemExportCsv" class="btn ghost" type="button">匯出 CSV</button>
+          <button id="quoteItemImportCsv" class="btn ghost" type="button">匯入 CSV</button>
+          <input id="quoteItemImportFile" class="hidden" type="file" accept=".csv,text/csv" />
+          <button id="quoteItemOpenCreate" class="btn primary" type="button">＋ 新增項目</button>
+        </div>
       </div>
       <div class="card project-toolbar simple-toolbar"><label class="toolbar-search"><span class="sr-only">搜尋品項</span><input id="quoteItemSearch" class="input" type="search" placeholder="搜尋類別、項目或單位" /></label></div>
       <div class="list-meta"><span id="quoteItemResultCount">共 0 筆</span></div>
@@ -378,10 +383,13 @@
       <div class="panel-head">
         <div>
           <h2>設備清單</h2>
-          <p class="hint">設備可依類別管理；新增或編輯後，專案設備與常用報價項目的選單會自動刷新。</p>
+          <p class="hint">設備可依類別管理；大量更新請先匯出 CSV，於 Excel 修改後再匯入。設備 ID 請保留，避免既有連結中斷。</p>
         </div>
         <div class="panel-actions equipment-panel-actions">
           <input id="equipmentSearch" class="input compact-search" type="search" placeholder="搜尋類別、設備或備註" />
+          <button id="equipmentExportCsv" class="btn ghost" type="button">匯出 CSV</button>
+          <button id="equipmentImportCsv" class="btn ghost" type="button">匯入 CSV</button>
+          <input id="equipmentImportFile" class="hidden" type="file" accept=".csv,text/csv" />
           <button id="equipmentOpenCreate" class="btn primary" type="button">＋ 新增設備</button>
         </div>
       </div>
@@ -827,11 +835,11 @@
 
           <section class="form-section"><div class="section-head"><h3>活動場次</h3><div class="inline-actions"><label class="quote-event-pdf-toggle"><input id="quotationHideEventColumnOnPdf" type="checkbox" /><span>PDF 隱藏場次欄</span></label><button id="quotationAddEvent" class="btn ghost small" type="button">＋ 新增場次</button></div></div><div id="quotationEvents" class="quote-events"></div></section>
 
-          <section id="quotationStandardLines" class="form-section quote-lines-section"><div class="section-head"><div><h3>報價明細</h3><p class="field-help">勾選「套用至 PDF」時，報價小計會使用目前的計價方式；內部分項金額請由「分配專案價」調整。</p></div><div class="inline-actions"><select id="quotationCatalogPicker" class="select compact-select"><option value="">從常用項目新增…</option></select><button id="quotationAddRow" class="btn ghost small" type="button">＋ 空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>報價小計</th><th>備註</th><th>順序／操作</th></tr></thead><tbody id="quotationRows" data-quote-rows="standard"></tbody></table></div></section>
+          <section id="quotationStandardLines" class="form-section quote-lines-section"><div class="section-head"><div><h3>報價明細</h3><p class="field-help">勾選「套用至 PDF」時，報價小計會使用目前的計價方式；內部分項金額請由「分配專案價」調整。</p></div><div class="inline-actions"><button id="quotationImportProjectEquipment" class="btn ghost small hidden" type="button">帶入專案設備</button><select id="quotationCatalogPicker" class="select compact-select"><option value="">從常用項目新增…</option></select><button id="quotationAddRow" class="btn ghost small" type="button">＋ 空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>報價小計</th><th>備註</th><th>操作</th></tr></thead><tbody id="quotationRows" data-quote-rows="standard"></tbody></table></div></section>
 
           <div id="quotationChangeOrderLines" class="change-order-editor hidden">
-            <section class="form-section quote-lines-section change-order-section addition-section"><div class="section-head"><div><h3>追加項目</h3><p class="field-help">此區金額會加入專案總價。</p></div><div class="inline-actions"><select id="quotationAdditionCatalogPicker" class="select compact-select"><option value="">從常用項目追加…</option></select><button id="quotationAddAdditionRow" class="btn ghost small" type="button">＋ 追加空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>追加小計</th><th>備註</th><th>順序／操作</th></tr></thead><tbody id="quotationAdditionRows" data-quote-rows="addition"></tbody></table></div><div class="change-order-section-total">追加未稅合計 <b id="quotationAdditionSubtotal">0</b></div></section>
-            <section class="form-section quote-lines-section change-order-section reduction-section"><div class="section-head"><div><h3>減項項目</h3><p class="field-help">金額請輸入正數，系統會自動從專案總價扣除。</p></div><div class="inline-actions"><select id="quotationReductionCatalogPicker" class="select compact-select"><option value="">從常用項目減項…</option></select><button id="quotationAddReductionRow" class="btn ghost small" type="button">＋ 減項空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>減項小計</th><th>備註</th><th>順序／操作</th></tr></thead><tbody id="quotationReductionRows" data-quote-rows="reduction"></tbody></table></div><div class="change-order-section-total reduction-total">減項未稅合計 <b id="quotationReductionSubtotal">0</b></div></section>
+            <section class="form-section quote-lines-section change-order-section addition-section"><div class="section-head"><div><h3>追加項目</h3><p class="field-help">此區金額會加入專案總價。</p></div><div class="inline-actions"><button id="quotationImportProjectEquipmentAddition" class="btn ghost small hidden" type="button">帶入專案設備</button><select id="quotationAdditionCatalogPicker" class="select compact-select"><option value="">從常用項目追加…</option></select><button id="quotationAddAdditionRow" class="btn ghost small" type="button">＋ 追加空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>追加小計</th><th>備註</th><th>操作</th></tr></thead><tbody id="quotationAdditionRows" data-quote-rows="addition"></tbody></table></div><div class="change-order-section-total">追加未稅合計 <b id="quotationAdditionSubtotal">0</b></div></section>
+            <section class="form-section quote-lines-section change-order-section reduction-section"><div class="section-head"><div><h3>減項項目</h3><p class="field-help">金額請輸入正數，系統會自動從專案總價扣除。</p></div><div class="inline-actions"><select id="quotationReductionCatalogPicker" class="select compact-select"><option value="">從常用項目減項…</option></select><button id="quotationAddReductionRow" class="btn ghost small" type="button">＋ 減項空白列</button></div></div><div class="quote-lines-scroll"><table class="quote-lines-table"><thead><tr><th>場次</th><th>類別／項目</th><th>單價</th><th>數量</th><th>單位</th><th>天數</th><th>計價</th><th>續日%</th><th>減項小計</th><th>備註</th><th>操作</th></tr></thead><tbody id="quotationReductionRows" data-quote-rows="reduction"></tbody></table></div><div class="change-order-section-total reduction-total">減項未稅合計 <b id="quotationReductionSubtotal">0</b></div></section>
           </div>
 
           <section class="form-section quote-summary-section"><div class="quote-summary-layout"><div><h3>付款條件與備註</h3><textarea id="quotationTerms" class="textarea" rows="8"></textarea><label class="field quote-note-field"><span>其他備註</span><textarea id="quotationNote" class="textarea" rows="3"></textarea></label></div><div class="quote-totals">
@@ -871,8 +879,8 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=phase3-v14-3"></script>
-  <script type="module" src="./quotations.js?v=phase3-v14-3"></script>
+  <script type="module" src="./app.js?v=phase3-v14-4"></script>
+  <script type="module" src="./quotations.js?v=phase3-v14-4"></script>
   <script type="module" src="./payments.js?v=phase3-v14-2"></script>
   <script type="module" src="./finance.js?v=phase3-v14-3"></script>
 </body>

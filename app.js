@@ -56,6 +56,54 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 }
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function downloadCsv(filename, headers, rows) {
+  const csv = [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  const source = String(text || "").replace(/^\ufeff/, "");
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') { cell += '"'; index += 1; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { row.push(cell); cell = ""; }
+    else if (char === "\n") { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
+    else cell += char;
+  }
+  if (cell || row.length) { row.push(cell.replace(/\r$/, "")); rows.push(row); }
+  return rows.filter(values => values.some(value => String(value).trim()));
+}
+
+function csvRecords(text) {
+  const rows = parseCsv(text);
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(value => String(value).trim());
+  return rows.slice(1).map((values, index) => ({
+    __line: index + 2,
+    ...Object.fromEntries(headers.map((header, column) => [header, String(values[column] ?? "").trim()]))
+  }));
+}
 function pad2(n) { return String(n).padStart(2, "0"); }
 function toISODate(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
 
@@ -274,6 +322,9 @@ const dom = {
   equipmentResidualValue: () => $("#equipmentResidualValue"),
   equipmentAnnualUsageDays: () => $("#equipmentAnnualUsageDays"),
   equipmentSearch: () => $("#equipmentSearch"),
+  equipmentExportCsv: () => $("#equipmentExportCsv"),
+  equipmentImportCsv: () => $("#equipmentImportCsv"),
+  equipmentImportFile: () => $("#equipmentImportFile"),
   equipmentTableBody: () => $("#equipmentTableBody"),
   equipmentResultCount: () => $("#equipmentResultCount"),
   equipmentPagination: () => $("#equipmentPagination"),
@@ -448,6 +499,17 @@ function updateAuthUI() {
   if (createBtn) {
     createBtn.disabled = !canCreateProject();
     createBtn.title = canCreateProject() ? "新增專案" : "目前沒有新增專案權限";
+  }
+  const equipmentCreate = dom.equipmentOpenCreate();
+  if (equipmentCreate) {
+    equipmentCreate.disabled = !canCreateEquipment();
+    equipmentCreate.title = canCreateEquipment() ? "新增設備" : "目前沒有新增設備權限";
+  }
+  const equipmentImport = dom.equipmentImportCsv();
+  if (equipmentImport) {
+    const allowed = canCreateEquipment() || canUpdateEquipment();
+    equipmentImport.disabled = !allowed;
+    equipmentImport.title = allowed ? "匯入設備 CSV" : "目前沒有新增或編輯設備權限";
   }
 }
 
@@ -1127,6 +1189,105 @@ async function upsertEquipmentFromForm() {
   } catch (e) {
     console.error(e);
     alert("儲存失敗：權限不足或資料不符合 Firestore rules");
+  }
+}
+
+const EQUIPMENT_CSV_HEADERS = ["設備ID", "類別", "設備名稱", "數量", "購入單價", "購入日期", "折舊年限", "預估殘值", "年使用天數", "備註"];
+
+function exportEquipmentCsv() {
+  const rows = [...state.equipments]
+    .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
+    .map(item => [item.id, item.category || "", item.name || "", item.qty ?? 0, item.unitPurchasePrice || "", item.acquisitionDate || "", item.depreciationYears || 6, item.residualValue || "", item.annualUsageDays || "", item.note || ""]);
+  downloadCsv(`設備清單_${toISODate(new Date())}.csv`, EQUIPMENT_CSV_HEADERS, rows);
+}
+
+async function importEquipmentCsv(file) {
+  if (!file) return;
+  if (!canCreateEquipment() && !canUpdateEquipment()) return alert("你目前沒有新增或編輯設備的權限");
+  const records = csvRecords(await file.text());
+  if (!records.length) return alert("CSV 沒有可匯入的資料");
+  const requiredHeaders = EQUIPMENT_CSV_HEADERS;
+  const missingHeaders = requiredHeaders.filter(header => !(header in records[0]));
+  if (missingHeaders.length) return alert(`CSV 缺少欄位：${missingHeaders.join("、")}\n\n請先從系統匯出最新範本，再於 Excel 修改。`);
+
+  const existingById = new Map(state.equipments.map(item => [item.id, item]));
+  const existingByName = new Map(state.equipments.map(item => [String(item.name || "").trim().toLocaleLowerCase("zh-Hant"), item]));
+  const targets = [];
+  const errors = [];
+  const usedTargets = new Set();
+  records.forEach(record => {
+    const line = record.__line;
+    const suppliedId = String(record["設備ID"] || "").trim();
+    const name = String(record["設備名稱"] || "").trim();
+    if (!name) { errors.push(`第 ${line} 列：設備名稱不可空白`); return; }
+    let current = suppliedId ? existingById.get(suppliedId) : existingByName.get(name.toLocaleLowerCase("zh-Hant"));
+    if (suppliedId && !current) { errors.push(`第 ${line} 列：找不到設備 ID ${suppliedId}`); return; }
+    const targetId = current?.id || `new:${name.toLocaleLowerCase("zh-Hant")}`;
+    if (usedTargets.has(targetId)) { errors.push(`第 ${line} 列：同一設備在 CSV 中重複出現`); return; }
+    usedTargets.add(targetId);
+    const payload = {
+      category: String(record["類別"] || "").trim(),
+      name,
+      qty: parseIntSafe(record["數量"]),
+      unitPurchasePrice: parseIntSafe(record["購入單價"]),
+      acquisitionDate: String(record["購入日期"] || "").trim(),
+      depreciationYears: Math.max(1, parseIntSafe(record["折舊年限"]) || 6),
+      residualValue: parseIntSafe(record["預估殘值"]),
+      annualUsageDays: parseIntSafe(record["年使用天數"]),
+      note: String(record["備註"] || "").trim(),
+      updatedAt: serverTimestamp()
+    };
+    if (payload.unitPurchasePrice && payload.residualValue >= payload.unitPurchasePrice) errors.push(`第 ${line} 列：預估殘值必須小於購入單價`);
+    targets.push({ current, payload, line });
+  });
+
+  const finalNames = new Map();
+  state.equipments.forEach(item => finalNames.set(item.id, String(item.name || "").trim().toLocaleLowerCase("zh-Hant")));
+  targets.forEach(target => finalNames.set(target.current?.id || `new:${target.line}`, target.payload.name.toLocaleLowerCase("zh-Hant")));
+  const nameOwners = new Map();
+  finalNames.forEach((name, id) => {
+    if (!name) return;
+    if (nameOwners.has(name)) errors.push(`設備名稱重複：${targets.find(target => target.payload.name.toLocaleLowerCase("zh-Hant") === name)?.payload.name || name}`);
+    else nameOwners.set(name, id);
+  });
+  const creates = targets.filter(target => !target.current);
+  const updates = targets.filter(target => target.current);
+  if (creates.length && !canCreateEquipment()) errors.push("目前帳號沒有新增設備權限");
+  if (updates.length && !canUpdateEquipment()) errors.push("目前帳號沒有編輯設備權限");
+  const renames = updates.filter(target => String(target.current.name || "").trim() !== target.payload.name);
+  if (renames.length && !canUpdateProject()) errors.push("批次更名會同步專案設備名稱，目前帳號缺少編輯專案權限");
+  if (errors.length) return alert(`匯入前檢查未通過：\n\n${[...new Set(errors)].slice(0, 15).map(error => `• ${error}`).join("\n")}`);
+  if (!confirm(`將匯入 ${targets.length} 筆設備：新增 ${creates.length} 筆、更新 ${updates.length} 筆。\n\n未出現在 CSV 的既有設備不會被刪除。確定繼續？`)) return;
+
+  try {
+    const resolvedTargets = targets.map(target => ({ ...target, ref: target.current ? doc(db, "equipment", target.current.id) : doc(equipmentCol) }));
+    const operations = resolvedTargets.map(target => ({ ref: target.ref, data: { ...target.payload, ...(target.current ? {} : { createdAt: serverTimestamp() }) } }));
+    const renameByEquipmentId = new Map(resolvedTargets.filter(target => target.current && target.current.name !== target.payload.name).map(target => [target.current.id, { oldName: target.current.name, newName: target.payload.name, category: target.payload.category }]));
+    state.projects.forEach(project => {
+      let changed = false;
+      const equipmentsUsed = (project.equipmentsUsed || []).map(item => {
+        const rename = renameByEquipmentId.get(item.equipmentId) || [...renameByEquipmentId.entries()].find(([, value]) => !item.equipmentId && String(item.name || "").trim() === String(value.oldName || "").trim())?.[1];
+        if (!rename) return item;
+        changed = true;
+        const equipmentId = item.equipmentId || [...renameByEquipmentId.entries()].find(([, value]) => value === rename)?.[0] || "";
+        return { ...item, equipmentId, name: rename.newName };
+      });
+      if (changed) operations.push({ ref: doc(db, "projects", project.id), data: { equipmentsUsed, updatedAt: serverTimestamp() } });
+    });
+    state.quotationItems.forEach(item => {
+      const rename = renameByEquipmentId.get(item.equipmentId);
+      if (rename) operations.push({ ref: doc(db, "quotationItems", item.id), data: { equipmentName: rename.newName, equipmentCategory: rename.category, updatedAt: serverTimestamp() } });
+    });
+    for (let offset = 0; offset < operations.length; offset += 350) {
+      const batch = writeBatch(db);
+      operations.slice(offset, offset + 350).forEach(operation => batch.set(operation.ref, operation.data, { merge: true }));
+      await batch.commit();
+    }
+    await logAction({ action: "batch_update", module: "equipment", targetType: "equipmentImport", targetId: "", targetName: `${targets.length} 筆設備`, summary: `CSV 匯入｜新增 ${creates.length}｜更新 ${updates.length}｜更名 ${renames.length}` });
+    alert(`匯入完成：新增 ${creates.length} 筆、更新 ${updates.length} 筆。`);
+  } catch (error) {
+    console.error(error);
+    alert("設備匯入失敗，資料未能完整寫入；請確認權限與網路狀態後重試。");
   }
 }
 
@@ -2401,6 +2562,13 @@ function bindEvents() {
   });
   dom.equipmentForm()?.addEventListener("input", () => { equipmentFormDirty = true; });
   dom.equipmentForm()?.addEventListener("change", () => { equipmentFormDirty = true; });
+  dom.equipmentExportCsv()?.addEventListener("click", exportEquipmentCsv);
+  dom.equipmentImportCsv()?.addEventListener("click", () => dom.equipmentImportFile()?.click());
+  dom.equipmentImportFile()?.addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    await importEquipmentCsv(file);
+  });
 
   dom.equipmentTableBody()?.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-act]");
