@@ -10,7 +10,7 @@ import {
 } from "./relation-utils.js?v=phase3-v14";
 import {
   collection, doc, setDoc, updateDoc, deleteDoc,
-  serverTimestamp, writeBatch
+  serverTimestamp, writeBatch, getDocs
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -556,12 +556,20 @@ async function saveQuoteItem() {
 const QUOTE_ITEM_CSV_HEADERS = ["項目ID", "類別", "項目名稱", "預設單價", "單位", "計價方式", "續日%", "套用計價至PDF", "連結設備ID", "連結設備名稱", "備註"];
 const CSV_CALC_MODE_LABELS = { auto50: "次日起50%", daily: "每日原價", custom: "自訂比例", manual: "人工小計", included: "免費／已含" };
 
-function exportQuoteItemsCsv() {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
-  const rows = [...state.quotationItems]
-    .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
-    .map(item => [item.id, item.category || "", item.name || "", item.unitPrice || "", item.unit || "", CSV_CALC_MODE_LABELS[item.calcMode] || item.calcMode || "次日起50%", item.continuationRate ?? 50, (typeof item.applyPricingToPdf === "boolean" ? item.applyPricingToPdf : Boolean(item.equipmentId || item.equipmentName)) ? "是" : "否", item.equipmentId || "", quoteItemEquipmentName(item), item.note || ""]);
-  downloadCsv(`常用報價項目_${date}.csv`, QUOTE_ITEM_CSV_HEADERS, rows);
+async function exportQuoteItemsCsv() {
+  try {
+    const snapshot = await getDocs(collections.quotationItems);
+    const items = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+    if (!items.length) return alert("資料庫目前沒有常用報價項目可匯出");
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+    const rows = items
+      .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
+      .map(item => [item.id, item.category || "", item.name || "", item.unitPrice || "", item.unit || "", CSV_CALC_MODE_LABELS[item.calcMode] || item.calcMode || "次日起50%", item.continuationRate ?? 50, (typeof item.applyPricingToPdf === "boolean" ? item.applyPricingToPdf : Boolean(item.equipmentId || item.equipmentName)) ? "是" : "否", item.equipmentId || "", quoteItemEquipmentName(item), item.note || ""]);
+    downloadCsv(`常用報價項目_${date}.csv`, QUOTE_ITEM_CSV_HEADERS, rows);
+  } catch (error) {
+    console.error(error);
+    alert("無法讀取完整常用報價項目，請確認登入狀態與管理權限後再試一次。");
+  }
 }
 
 function csvCalcMode(value) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>曜炎創意娛樂｜專案 & 設備 Dashboard</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="styles.css?v=phase3-v14-4" />
+  <link rel="stylesheet" href="styles.css?v=phase3-v14-5" />
 </head>
 
 <body>
@@ -341,11 +341,8 @@
     <!-- ===================== 常用報價項目 ===================== -->
     <section id="tab-quotation-items" class="tab-panel">
       <div class="panel-head">
-        <div><h2>常用報價項目</h2><p class="hint">作為建立報價時的預設值；大量更新請先匯出 CSV，於 Excel 修改後再匯入。歷史報價仍保存建立當下的快照。</p></div>
+        <div><h2>常用報價項目</h2><p class="hint">作為建立報價時的預設值；大量更新請至「設備清單」使用設備＋報價整合 CSV。歷史報價仍保存建立當下的快照。</p></div>
         <div class="panel-actions catalog-data-actions">
-          <button id="quoteItemExportCsv" class="btn ghost" type="button">匯出 CSV</button>
-          <button id="quoteItemImportCsv" class="btn ghost" type="button">匯入 CSV</button>
-          <input id="quoteItemImportFile" class="hidden" type="file" accept=".csv,text/csv" />
           <button id="quoteItemOpenCreate" class="btn primary" type="button">＋ 新增項目</button>
         </div>
       </div>
@@ -383,12 +380,12 @@
       <div class="panel-head">
         <div>
           <h2>設備清單</h2>
-          <p class="hint">設備可依類別管理；大量更新請先匯出 CSV，於 Excel 修改後再匯入。設備 ID 請保留，避免既有連結中斷。</p>
+          <p class="hint">大量更新請匯出「設備＋報價」CSV；同一份檔案可一次修改設備、庫存與連結的常用報價資料。</p>
         </div>
         <div class="panel-actions equipment-panel-actions">
           <input id="equipmentSearch" class="input compact-search" type="search" placeholder="搜尋類別、設備或備註" />
-          <button id="equipmentExportCsv" class="btn ghost" type="button">匯出 CSV</button>
-          <button id="equipmentImportCsv" class="btn ghost" type="button">匯入 CSV</button>
+          <button id="equipmentExportCsv" class="btn ghost" type="button">匯出設備＋報價</button>
+          <button id="equipmentImportCsv" class="btn ghost" type="button">匯入設備＋報價</button>
           <input id="equipmentImportFile" class="hidden" type="file" accept=".csv,text/csv" />
           <button id="equipmentOpenCreate" class="btn primary" type="button">＋ 新增設備</button>
         </div>
@@ -879,8 +876,8 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=phase3-v14-4"></script>
-  <script type="module" src="./quotations.js?v=phase3-v14-4"></script>
+  <script type="module" src="./app.js?v=phase3-v14-5"></script>
+  <script type="module" src="./quotations.js?v=phase3-v14-5"></script>
   <script type="module" src="./payments.js?v=phase3-v14-2"></script>
   <script type="module" src="./finance.js?v=phase3-v14-3"></script>
 </body>

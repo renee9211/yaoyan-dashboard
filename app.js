@@ -509,7 +509,7 @@ function updateAuthUI() {
   if (equipmentImport) {
     const allowed = canCreateEquipment() || canUpdateEquipment();
     equipmentImport.disabled = !allowed;
-    equipmentImport.title = allowed ? "匯入設備 CSV" : "目前沒有新增或編輯設備權限";
+    equipmentImport.title = allowed ? "匯入設備與常用報價 CSV" : "目前沒有新增或編輯設備權限";
   }
 }
 
@@ -1192,13 +1192,49 @@ async function upsertEquipmentFromForm() {
   }
 }
 
-const EQUIPMENT_CSV_HEADERS = ["設備ID", "類別", "設備名稱", "數量", "購入單價", "購入日期", "折舊年限", "預估殘值", "年使用天數", "備註"];
+const EQUIPMENT_CSV_HEADERS = ["設備ID", "設備類別", "設備名稱", "庫存數量", "購入單價", "購入日期", "折舊年限", "預估殘值", "年使用天數", "設備備註", "報價項目ID", "報價類別", "報價項目名稱", "報價單價", "報價單位", "計價方式", "續日%", "套用計價至PDF", "報價備註"];
+const EQUIPMENT_CSV_CALC_LABELS = { auto50: "次日起50%", daily: "每日原價", custom: "自訂比例", manual: "人工小計", included: "免費／已含" };
 
-function exportEquipmentCsv() {
-  const rows = [...state.equipments]
-    .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
-    .map(item => [item.id, item.category || "", item.name || "", item.qty ?? 0, item.unitPurchasePrice || "", item.acquisitionDate || "", item.depreciationYears || 6, item.residualValue || "", item.annualUsageDays || "", item.note || ""]);
-  downloadCsv(`設備清單_${toISODate(new Date())}.csv`, EQUIPMENT_CSV_HEADERS, rows);
+function equipmentCsvCalcMode(value) {
+  const key = String(value || "").trim().replaceAll(" ", "").toLocaleLowerCase("zh-Hant");
+  return ({ auto50: "auto50", "次日起50%": "auto50", "次日起50％": "auto50", daily: "daily", 每日原價: "daily", custom: "custom", 自訂比例: "custom", manual: "manual", 人工小計: "manual", included: "included", "免費／已含": "included", "免費/已含": "included" })[key] || "";
+}
+
+function equipmentCsvBoolean(value, fallback = false) {
+  const key = String(value ?? "").trim().toLocaleLowerCase("zh-Hant");
+  if (["1", "true", "yes", "y", "是", "勾選"].includes(key)) return true;
+  if (["0", "false", "no", "n", "否", "不勾選"].includes(key)) return false;
+  return fallback;
+}
+
+async function exportEquipmentCsv() {
+  try {
+    const [equipmentSnapshot, quoteItemSnapshot] = await Promise.all([
+      getDocs(query(equipmentCol)),
+      getDocs(query(collection(db, "quotationItems")))
+    ]);
+    const equipments = equipmentSnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+    const quoteItems = quoteItemSnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+    if (!equipments.length && !quoteItems.length) return alert("資料庫目前沒有設備或常用報價資料可匯出");
+    const usedQuoteIds = new Set();
+    const equipmentRows = [...equipments]
+      .sort((a, b) => String(a.category || "").localeCompare(String(b.category || ""), "zh-Hant", { numeric: true }) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hant", { numeric: true }))
+      .flatMap(equipment => {
+        const linked = quoteItems.filter(item => item.equipmentId === equipment.id || (!item.equipmentId && String(item.equipmentName || "").trim() === String(equipment.name || "").trim()));
+        return (linked.length ? linked : [null]).map(item => {
+          if (item) usedQuoteIds.add(item.id);
+          const applyPricing = item && (typeof item.applyPricingToPdf === "boolean" ? item.applyPricingToPdf : true);
+          return [equipment.id, equipment.category || "", equipment.name || "", equipment.qty ?? 0, equipment.unitPurchasePrice || "", equipment.acquisitionDate || "", equipment.depreciationYears || 6, equipment.residualValue || "", equipment.annualUsageDays || "", equipment.note || "", item?.id || "", item?.category || "", item?.name || "", item?.unitPrice || "", item?.unit || "", item ? (EQUIPMENT_CSV_CALC_LABELS[item.calcMode] || item.calcMode || "次日起50%") : "", item?.continuationRate ?? (item ? 50 : ""), item ? (applyPricing ? "是" : "否") : "", item?.note || ""];
+        });
+      });
+    const standaloneQuoteRows = quoteItems
+      .filter(item => !usedQuoteIds.has(item.id))
+      .map(item => ["", "", "", "", "", "", "", "", "", "", item.id, item.category || "", item.name || "", item.unitPrice || "", item.unit || "", EQUIPMENT_CSV_CALC_LABELS[item.calcMode] || item.calcMode || "次日起50%", item.continuationRate ?? 50, (typeof item.applyPricingToPdf === "boolean" ? item.applyPricingToPdf : false) ? "是" : "否", item.note || ""]);
+    downloadCsv(`設備與報價整合_${toISODate(new Date())}.csv`, EQUIPMENT_CSV_HEADERS, [...equipmentRows, ...standaloneQuoteRows]);
+  } catch (error) {
+    console.error(error);
+    alert("無法讀取完整設備與報價資料，請確認登入狀態與查看權限後再試一次。");
+  }
 }
 
 async function importEquipmentCsv(file) {
@@ -1210,59 +1246,109 @@ async function importEquipmentCsv(file) {
   const missingHeaders = requiredHeaders.filter(header => !(header in records[0]));
   if (missingHeaders.length) return alert(`CSV 缺少欄位：${missingHeaders.join("、")}\n\n請先從系統匯出最新範本，再於 Excel 修改。`);
 
-  const existingById = new Map(state.equipments.map(item => [item.id, item]));
-  const existingByName = new Map(state.equipments.map(item => [String(item.name || "").trim().toLocaleLowerCase("zh-Hant"), item]));
-  const targets = [];
+  let equipmentSnapshot;
+  let quoteItemSnapshot;
+  try {
+    [equipmentSnapshot, quoteItemSnapshot] = await Promise.all([
+      getDocs(query(equipmentCol)),
+      getDocs(query(collection(db, "quotationItems")))
+    ]);
+  } catch (error) {
+    console.error(error);
+    return alert("無法讀取現有設備與報價資料，請確認登入狀態與權限後再試一次。");
+  }
+  const existingEquipments = equipmentSnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+  const existingQuoteItems = quoteItemSnapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+  const existingById = new Map(existingEquipments.map(item => [item.id, item]));
+  const existingByName = new Map(existingEquipments.map(item => [String(item.name || "").trim().toLocaleLowerCase("zh-Hant"), item]));
+  const quoteById = new Map(existingQuoteItems.map(item => [item.id, item]));
+  const quoteByKey = new Map(existingQuoteItems.map(item => [`${String(item.category || "").trim().toLocaleLowerCase("zh-Hant")}\n${String(item.name || "").trim().toLocaleLowerCase("zh-Hant")}`, item]));
+  const equipmentTargets = new Map();
+  const quoteTargets = [];
   const errors = [];
-  const usedTargets = new Set();
+  const usedQuoteTargets = new Set();
   records.forEach(record => {
     const line = record.__line;
     const suppliedId = String(record["設備ID"] || "").trim();
     const name = String(record["設備名稱"] || "").trim();
-    if (!name) { errors.push(`第 ${line} 列：設備名稱不可空白`); return; }
-    let current = suppliedId ? existingById.get(suppliedId) : existingByName.get(name.toLocaleLowerCase("zh-Hant"));
-    if (suppliedId && !current) { errors.push(`第 ${line} 列：找不到設備 ID ${suppliedId}`); return; }
-    const targetId = current?.id || `new:${name.toLocaleLowerCase("zh-Hant")}`;
-    if (usedTargets.has(targetId)) { errors.push(`第 ${line} 列：同一設備在 CSV 中重複出現`); return; }
-    usedTargets.add(targetId);
-    const payload = {
-      category: String(record["類別"] || "").trim(),
-      name,
-      qty: parseIntSafe(record["數量"]),
-      unitPurchasePrice: parseIntSafe(record["購入單價"]),
-      acquisitionDate: String(record["購入日期"] || "").trim(),
-      depreciationYears: Math.max(1, parseIntSafe(record["折舊年限"]) || 6),
-      residualValue: parseIntSafe(record["預估殘值"]),
-      annualUsageDays: parseIntSafe(record["年使用天數"]),
-      note: String(record["備註"] || "").trim(),
-      updatedAt: serverTimestamp()
-    };
-    if (payload.unitPurchasePrice && payload.residualValue >= payload.unitPurchasePrice) errors.push(`第 ${line} 列：預估殘值必須小於購入單價`);
-    targets.push({ current, payload, line });
+    let equipmentKey = "";
+    if (suppliedId || name) {
+      if (!name) { errors.push(`第 ${line} 列：有設備 ID 時，設備名稱不可空白`); return; }
+      const current = suppliedId ? existingById.get(suppliedId) : existingByName.get(name.toLocaleLowerCase("zh-Hant"));
+      if (suppliedId && !current) { errors.push(`第 ${line} 列：找不到設備 ID ${suppliedId}`); return; }
+      equipmentKey = current?.id || `new:${name.toLocaleLowerCase("zh-Hant")}`;
+      const payload = {
+        category: String(record["設備類別"] || "").trim(), name,
+        qty: parseIntSafe(record["庫存數量"]), unitPurchasePrice: parseIntSafe(record["購入單價"]),
+        acquisitionDate: String(record["購入日期"] || "").trim(), depreciationYears: Math.max(1, parseIntSafe(record["折舊年限"]) || 6),
+        residualValue: parseIntSafe(record["預估殘值"]), annualUsageDays: parseIntSafe(record["年使用天數"]),
+        note: String(record["設備備註"] || "").trim()
+      };
+      if (payload.unitPurchasePrice && payload.residualValue >= payload.unitPurchasePrice) errors.push(`第 ${line} 列：預估殘值必須小於購入單價`);
+      const prior = equipmentTargets.get(equipmentKey);
+      if (prior && JSON.stringify(prior.payload) !== JSON.stringify(payload)) errors.push(`第 ${line} 列：同一設備重複列的設備資料不一致`);
+      else if (!prior) equipmentTargets.set(equipmentKey, { current, payload, line });
+    }
+
+    const quoteId = String(record["報價項目ID"] || "").trim();
+    const quoteName = String(record["報價項目名稱"] || "").trim();
+    const hasQuoteData = quoteId || quoteName || String(record["報價單價"] || "").trim() || String(record["報價單位"] || "").trim();
+    if (!hasQuoteData) return;
+    if (!quoteName) { errors.push(`第 ${line} 列：報價項目名稱不可空白`); return; }
+    const quoteCategory = String(record["報價類別"] || record["設備類別"] || "").trim();
+    const currentQuote = quoteId ? quoteById.get(quoteId) : quoteByKey.get(`${quoteCategory.toLocaleLowerCase("zh-Hant")}\n${quoteName.toLocaleLowerCase("zh-Hant")}`);
+    if (quoteId && !currentQuote) { errors.push(`第 ${line} 列：找不到報價項目 ID ${quoteId}`); return; }
+    const quoteKey = currentQuote?.id || `new:${quoteCategory}\n${quoteName}`.toLocaleLowerCase("zh-Hant");
+    if (usedQuoteTargets.has(quoteKey)) { errors.push(`第 ${line} 列：同一報價項目在 CSV 中重複出現`); return; }
+    usedQuoteTargets.add(quoteKey);
+    const calcMode = equipmentCsvCalcMode(record["計價方式"] || "次日起50%");
+    if (!calcMode) errors.push(`第 ${line} 列：計價方式不正確`);
+    quoteTargets.push({ current: currentQuote, equipmentKey, line, payload: {
+      category: quoteCategory, name: quoteName, unitPrice: parseIntSafe(record["報價單價"]), unit: String(record["報價單位"] || "").trim(),
+      calcMode: calcMode || "auto50", continuationRate: Number(String(record["續日%"] || "50").replace(/,/g, "")) || 0,
+      applyPricingToPdf: equipmentCsvBoolean(record["套用計價至PDF"], Boolean(equipmentKey)), note: String(record["報價備註"] || "").trim()
+    }});
   });
 
   const finalNames = new Map();
-  state.equipments.forEach(item => finalNames.set(item.id, String(item.name || "").trim().toLocaleLowerCase("zh-Hant")));
-  targets.forEach(target => finalNames.set(target.current?.id || `new:${target.line}`, target.payload.name.toLocaleLowerCase("zh-Hant")));
+  existingEquipments.forEach(item => finalNames.set(item.id, String(item.name || "").trim().toLocaleLowerCase("zh-Hant")));
+  equipmentTargets.forEach((target, key) => finalNames.set(target.current?.id || key, target.payload.name.toLocaleLowerCase("zh-Hant")));
   const nameOwners = new Map();
   finalNames.forEach((name, id) => {
     if (!name) return;
-    if (nameOwners.has(name)) errors.push(`設備名稱重複：${targets.find(target => target.payload.name.toLocaleLowerCase("zh-Hant") === name)?.payload.name || name}`);
+    if (nameOwners.has(name)) errors.push(`設備名稱重複：${[...equipmentTargets.values()].find(target => target.payload.name.toLocaleLowerCase("zh-Hant") === name)?.payload.name || name}`);
     else nameOwners.set(name, id);
   });
+  const targets = [...equipmentTargets.values()];
   const creates = targets.filter(target => !target.current);
   const updates = targets.filter(target => target.current);
+  const quoteCreates = quoteTargets.filter(target => !target.current);
+  const quoteUpdates = quoteTargets.filter(target => target.current);
   if (creates.length && !canCreateEquipment()) errors.push("目前帳號沒有新增設備權限");
   if (updates.length && !canUpdateEquipment()) errors.push("目前帳號沒有編輯設備權限");
+  if (quoteTargets.length && !canManageCatalog()) errors.push("目前帳號沒有管理常用報價項目的權限");
   const renames = updates.filter(target => String(target.current.name || "").trim() !== target.payload.name);
   if (renames.length && !canUpdateProject()) errors.push("批次更名會同步專案設備名稱，目前帳號缺少編輯專案權限");
   if (errors.length) return alert(`匯入前檢查未通過：\n\n${[...new Set(errors)].slice(0, 15).map(error => `• ${error}`).join("\n")}`);
-  if (!confirm(`將匯入 ${targets.length} 筆設備：新增 ${creates.length} 筆、更新 ${updates.length} 筆。\n\n未出現在 CSV 的既有設備不會被刪除。確定繼續？`)) return;
+  if (!confirm(`將一次匯入設備與報價資料：\n\n• 設備：新增 ${creates.length}、更新 ${updates.length}\n• 常用報價：新增 ${quoteCreates.length}、更新 ${quoteUpdates.length}\n\n未出現在 CSV 的既有資料不會被刪除。確定繼續？`)) return;
 
   try {
-    const resolvedTargets = targets.map(target => ({ ...target, ref: target.current ? doc(db, "equipment", target.current.id) : doc(equipmentCol) }));
-    const operations = resolvedTargets.map(target => ({ ref: target.ref, data: { ...target.payload, ...(target.current ? {} : { createdAt: serverTimestamp() }) } }));
-    const renameByEquipmentId = new Map(resolvedTargets.filter(target => target.current && target.current.name !== target.payload.name).map(target => [target.current.id, { oldName: target.current.name, newName: target.payload.name, category: target.payload.category }]));
+    const resolvedEquipment = new Map();
+    equipmentTargets.forEach((target, key) => resolvedEquipment.set(key, { ...target, ref: target.current ? doc(db, "equipment", target.current.id) : doc(equipmentCol) }));
+    const operations = [...resolvedEquipment.values()].map(target => ({ ref: target.ref, data: { ...target.payload, updatedAt: serverTimestamp(), ...(target.current ? {} : { createdAt: serverTimestamp() }) } }));
+    const renameByEquipmentId = new Map([...resolvedEquipment.values()].filter(target => target.current && target.current.name !== target.payload.name).map(target => [target.current.id, { oldName: target.current.name, newName: target.payload.name, category: target.payload.category }]));
+    quoteTargets.forEach(target => {
+      const equipment = target.equipmentKey ? resolvedEquipment.get(target.equipmentKey) : null;
+      operations.push({
+        ref: target.current ? doc(db, "quotationItems", target.current.id) : doc(collection(db, "quotationItems")),
+        data: {
+          ...target.payload,
+          equipmentId: equipment?.ref.id || "", equipmentName: equipment?.payload.name || "", equipmentCategory: equipment?.payload.category || "",
+          updatedAt: serverTimestamp(), updatedBy: currentUser?.uid || "",
+          ...(target.current ? {} : { createdAt: serverTimestamp(), createdBy: currentUser?.uid || "" })
+        }
+      });
+    });
     state.projects.forEach(project => {
       let changed = false;
       const equipmentsUsed = (project.equipmentsUsed || []).map(item => {
@@ -1274,20 +1360,21 @@ async function importEquipmentCsv(file) {
       });
       if (changed) operations.push({ ref: doc(db, "projects", project.id), data: { equipmentsUsed, updatedAt: serverTimestamp() } });
     });
+    const updatedQuoteIds = new Set(quoteTargets.map(target => target.current?.id).filter(Boolean));
     state.quotationItems.forEach(item => {
       const rename = renameByEquipmentId.get(item.equipmentId);
-      if (rename) operations.push({ ref: doc(db, "quotationItems", item.id), data: { equipmentName: rename.newName, equipmentCategory: rename.category, updatedAt: serverTimestamp() } });
+      if (rename && !updatedQuoteIds.has(item.id)) operations.push({ ref: doc(db, "quotationItems", item.id), data: { equipmentName: rename.newName, equipmentCategory: rename.category, updatedAt: serverTimestamp() } });
     });
     for (let offset = 0; offset < operations.length; offset += 350) {
       const batch = writeBatch(db);
       operations.slice(offset, offset + 350).forEach(operation => batch.set(operation.ref, operation.data, { merge: true }));
       await batch.commit();
     }
-    await logAction({ action: "batch_update", module: "equipment", targetType: "equipmentImport", targetId: "", targetName: `${targets.length} 筆設備`, summary: `CSV 匯入｜新增 ${creates.length}｜更新 ${updates.length}｜更名 ${renames.length}` });
-    alert(`匯入完成：新增 ${creates.length} 筆、更新 ${updates.length} 筆。`);
+    await logAction({ action: "batch_update", module: "equipment", targetType: "equipmentQuoteImport", targetId: "", targetName: "設備＋報價整合 CSV", summary: `設備新增 ${creates.length}／更新 ${updates.length}｜報價新增 ${quoteCreates.length}／更新 ${quoteUpdates.length}` });
+    alert(`匯入完成：設備新增 ${creates.length}、更新 ${updates.length}；常用報價新增 ${quoteCreates.length}、更新 ${quoteUpdates.length}。`);
   } catch (error) {
     console.error(error);
-    alert("設備匯入失敗，資料未能完整寫入；請確認權限與網路狀態後重試。");
+    alert("設備與報價匯入失敗，資料未能完整寫入；請確認權限與網路狀態後重試。");
   }
 }
 
