@@ -1955,7 +1955,7 @@ function buildA4(q) {
   const totalRows = changeOrder
     ? `<tr class="a4-change-summary"><th>追加合計<span>Additions</span></th><td class="num">$ ${money(additionSubtotal)}</td></tr><tr class="a4-change-summary reduction"><th>減項合計<span>Reductions</span></th><td class="num">− $ ${money(reductionSubtotal)}</td></tr><tr><th>營業稅 5%<span>Tax</span></th><td class="num">$ ${signedMoney(pdfTax, { plus: true })}</td></tr><tr class="project-price"><th>本次追加減（含稅）</th><td class="num">$ ${signedMoney(projectPriceTaxed, { plus: true })}</td></tr><tr><th>調整前專案價</th><td class="num">$ ${money(priceBefore)}</td></tr><tr class="project-price"><th>調整後專案價</th><td class="num">$ ${signedMoney(priceAfter)}</td></tr>`
     : `<tr><th>合計<span>Total</span></th><td class="num">$ ${money(pdfSubtotal)}</td></tr><tr><th>營業稅 5%<span>Tax</span></th><td class="num">$ ${money(pdfTax)}</td></tr><tr><th>總計<span>Grand Total</span></th><td class="num">$ ${money(pdfGrandTotal)}</td></tr>${projectPriceRow}`;
-  return `<article class="quote-a4">
+  return `<article class="quote-a4 ${rows.length >= 18 ? "a4-dense" : ""}">
     <header class="a4-brand-header">
       <img class="a4-logo" src="${esc(COMPANY_LOGO_URL)}" alt="曜炎創意 YAoyan" />
       <div class="a4-title"><strong>${changeOrder ? "追 加 減 報 價 單" : "報 價 單"}</strong><span>${changeOrder ? "CHANGE ORDER QUOTATION" : "QUOTATION"}</span></div>
@@ -1986,7 +1986,7 @@ function printPreview() {
   const win = window.open("", "_blank");
   if (!win) return alert("瀏覽器阻擋了列印視窗，請允許此網站開啟彈出式視窗");
   win.opener = null;
-  win.document.write(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(filename)}</title><link rel="stylesheet" href="${new URL("./styles.css?v=phase3-v14-6", location.href).href}"><style>body{padding:0;background:#fff}.quote-a4{width:auto;min-height:0;padding:0;box-shadow:none;margin:0}.quote-a4 .a4-lines thead{display:table-header-group}.quote-a4 .a4-lines tr{break-inside:avoid;page-break-inside:avoid}@page{size:A4;margin:8mm 9mm 10mm}</style></head><body class="quotation-print-window">${html}<script>window.onload=()=>{const logo=document.querySelector('.a4-logo');const print=()=>setTimeout(()=>window.print(),250);if(logo&&!logo.complete){logo.addEventListener('load',print,{once:true});logo.addEventListener('error',print,{once:true});}else{print();}}<\/script></body></html>`);
+  win.document.write(`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(filename)}</title><link rel="stylesheet" href="${new URL("./styles.css?v=phase3-v14-7", location.href).href}"><style>html,body{margin:0;padding:0;background:#fff}.quote-a4{box-shadow:none;margin:0;box-decoration-break:clone;-webkit-box-decoration-break:clone}.quote-a4 .a4-lines thead{display:table-header-group}.quote-a4 .a4-lines tr{break-inside:avoid;page-break-inside:avoid}@page{size:A4;margin:0}</style></head><body class="quotation-print-window">${html}<script>window.onload=()=>{const logo=document.querySelector('.a4-logo');const print=()=>setTimeout(()=>window.print(),250);if(logo&&!logo.complete){logo.addEventListener('load',print,{once:true});logo.addEventListener('error',print,{once:true});}else{print();}}<\/script></body></html>`);
   win.document.close();
 }
 

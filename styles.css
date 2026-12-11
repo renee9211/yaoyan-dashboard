@@ -1945,6 +1945,28 @@ body.drawer-open{ overflow:hidden; }
 .quote-a4 .a4-company-info > b{ display:block; margin-bottom:1.5mm; font-size:8.5pt; }
 .quote-a4 .a4-sign{ display:flex; flex-direction:column; justify-content:space-between; padding:3mm 5mm; border-left:1px solid #111; font-size:8pt; }
 .quote-a4 .a4-sign i{ display:block; width:100%; max-width:42mm; box-sizing:border-box; margin:0 auto 1mm; border-bottom:1px solid #111; }
+.quote-a4.a4-dense{ font-size:8pt; }
+.quote-a4.a4-dense .a4-brand-header{ height:18mm; padding:1.5mm 6mm 1.5mm 4mm; }
+.quote-a4.a4-dense .a4-logo{ width:40mm; height:15mm; }
+.quote-a4.a4-dense .a4-title strong{ font-size:16pt; }
+.quote-a4.a4-dense .a4-title span{ margin-top:1mm; font-size:6pt; }
+.quote-a4.a4-dense th,.quote-a4.a4-dense td{ padding:.8mm 1.2mm; }
+.quote-a4.a4-dense .a4-info th{ line-height:1; }
+.quote-a4.a4-dense .a4-lines{ margin-top:2mm; }
+.quote-a4.a4-dense .a4-lines th{ font-size:7.5pt; }
+.quote-a4.a4-dense .a4-lines th span{ margin-top:.2mm; font-size:6pt; }
+.quote-a4.a4-dense .a4-lines td{ padding:.8mm 1mm; line-height:1.08; }
+.quote-a4.a4-dense .a4-category td{ padding:.8mm 1.5mm; }
+.quote-a4.a4-dense .a4-terms-block{ min-height:31mm; padding:0 1.5mm 1.5mm; }
+.quote-a4.a4-dense .a4-section-title{ margin:0 -1.5mm 1mm; padding:1mm 1.5mm; font-size:8pt; }
+.quote-a4.a4-dense .a4-terms,.quote-a4.a4-dense .a4-note{ font-size:6.8pt; line-height:1.2; }
+.quote-a4.a4-dense .a4-total td{ font-size:8pt; }
+.quote-a4.a4-dense .a4-total .project-price th{ font-size:7.5pt; }
+.quote-a4.a4-dense .a4-total .project-price td{ font-size:9pt; }
+.quote-a4.a4-dense .a4-company{ min-height:29mm; }
+.quote-a4.a4-dense .a4-company-info{ padding:1.5mm; font-size:6.8pt; line-height:1.22; }
+.quote-a4.a4-dense .a4-company-info > b{ margin-bottom:.8mm; font-size:7.8pt; }
+.quote-a4.a4-dense .a4-sign{ padding:2mm 4mm; font-size:7.5pt; }
 .quote-link{ border:0; padding:0; background:transparent; color:#b45309; text-decoration:underline; cursor:pointer; font-weight:900; }
 .row-actions{ display:flex; gap:6px; flex-wrap:wrap; }
 .status-select-inline{ min-width:112px; }
