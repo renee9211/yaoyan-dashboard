@@ -412,9 +412,14 @@ h1{ margin:0 0 4px; font-size:22px; letter-spacing:.01em; }
 ========================================================= */
 .projects-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0 10px;
 }
+.projects-table th:nth-child(1),.projects-table td:nth-child(1){ width:44px; }
+.projects-table th:nth-child(4),.projects-table td:nth-child(4){ width:120px; }
+.projects-table th:nth-child(5),.projects-table td:nth-child(5){ width:132px; }
+.projects-table th:nth-child(6),.projects-table td:nth-child(6){ width:64px; }
 .projects-table thead th {
   text-align: left;
   font-size: 12px;
@@ -1502,6 +1507,18 @@ body.drawer-open{ overflow:hidden; }
 .finance-due-table{ min-width:920px; }
 .finance-ar-table{ min-width:1180px; }
 .expense-table{ min-width:1260px; }
+.payable-table,
+.finance-due-table,
+.finance-ar-table,
+.expense-table,
+.company-expense-table,
+.customer-table,
+.item-table,
+.audit-table,
+.report-table{
+  width:100%;
+  table-layout:fixed;
+}
 .finance-analysis-grid{
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
@@ -1874,6 +1891,7 @@ body.drawer-open{ overflow:hidden; }
 .quote-a4 .a4-info td:nth-child(4){ width:55mm; }
 .quote-a4 .a4-lines{ table-layout:fixed; margin-top:3mm; }
 .quote-a4 .a4-lines thead{ display:table-header-group; }
+.quote-a4 .a4-lines tr{ break-inside:avoid; page-break-inside:avoid; }
 .quote-a4 .a4-lines th{ background:#050505; color:#fff; font-weight:500; line-height:1.05; }
 .quote-a4 .a4-lines th:nth-child(1){ width:10mm; }
 .quote-a4 .a4-lines th:nth-child(2){ width:18mm; }
@@ -1898,6 +1916,7 @@ body.drawer-open{ overflow:hidden; }
 .quote-a4 .a4-lines.single-event td:first-child,.quote-a4 .a4-lines.single-event td:nth-child(4),.quote-a4 .a4-lines.single-event td:nth-child(5),.quote-a4 .a4-lines.single-event td:nth-child(6){ text-align:center; }
 .quote-a4 td.num{ text-align:right; }
 .quote-a4 .a4-category td{ padding:1.3mm 2mm; background:#fff4df; color:#8a4800; font-weight:900; }
+.quote-a4 .a4-closing-block{ break-inside:avoid; page-break-inside:avoid; }
 .quote-a4 .a4-payment-grid{
   display:grid;
   /* Match the split between Day and Subtotal in the 192 mm detail table. */
