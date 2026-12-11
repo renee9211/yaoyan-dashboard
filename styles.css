@@ -1916,7 +1916,7 @@ body.drawer-open{ overflow:hidden; }
 .quote-a4 .a4-lines.single-event td:first-child,.quote-a4 .a4-lines.single-event td:nth-child(4),.quote-a4 .a4-lines.single-event td:nth-child(5),.quote-a4 .a4-lines.single-event td:nth-child(6){ text-align:center; }
 .quote-a4 td.num{ text-align:right; }
 .quote-a4 .a4-category td{ padding:1.3mm 2mm; background:#fff4df; color:#8a4800; font-weight:900; }
-.quote-a4 .a4-closing-block{ break-inside:avoid; page-break-inside:avoid; }
+.quote-a4 .a4-closing-block{ break-inside:auto; page-break-inside:auto; }
 .quote-a4 .a4-payment-grid{
   display:grid;
   /* Match the split between Day and Subtotal in the 192 mm detail table. */
