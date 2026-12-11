@@ -1940,7 +1940,7 @@ body.drawer-open{ overflow:hidden; }
 .quote-a4 .a4-total td{ font-size:9pt; font-variant-numeric:tabular-nums; }
 .quote-a4 .a4-total .project-price th{ background:#f59e0b; color:#111; padding-left:.4mm; padding-right:.4mm; font-size:8.5pt; font-weight:900; white-space:nowrap; }
 .quote-a4 .a4-total .project-price td{ background:#fff; font-size:10pt; font-weight:1000; white-space:nowrap; }
-.quote-a4 .a4-company{ display:grid; grid-template-columns:calc(var(--a4-detail-split) - 1px) minmax(0,1fr); min-height:38mm; border:1px solid #111; border-top:0; break-inside:avoid; }
+.quote-a4 .a4-company{ display:grid; grid-template-columns:calc(var(--a4-detail-split) - 1px) minmax(0,1fr); min-height:38mm; margin-top:-1px; border:1px solid #111; break-inside:avoid; }
 .quote-a4 .a4-company-info{ padding:2mm; font-size:7.5pt; line-height:1.35; }
 .quote-a4 .a4-company-info > b{ display:block; margin-bottom:1.5mm; font-size:8.5pt; }
 .quote-a4 .a4-sign{ display:flex; flex-direction:column; justify-content:space-between; padding:3mm 5mm; border-left:1px solid #111; font-size:8pt; }
