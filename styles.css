@@ -1922,9 +1922,10 @@ body.drawer-open{ overflow:hidden; }
   /* Match the split between Day and Subtotal in the 192 mm detail table. */
   grid-template-columns:var(--a4-detail-split) minmax(0,1fr);
   align-items:stretch;
+  margin-top:-1px;
   break-inside:avoid;
 }
-.quote-a4 .a4-terms-block{ min-height:39mm; border:1px solid #111; border-top:0; padding:0 2mm 2mm; }
+.quote-a4 .a4-terms-block{ min-height:39mm; border:1px solid #111; padding:0 2mm 2mm; }
 .quote-a4 .a4-section-title{ margin:0 -2mm 2mm; padding:1.5mm 2mm; border-bottom:1px solid #111; font-size:9pt; }
 .quote-a4 .a4-terms{ white-space:pre-wrap; line-height:1.35; font-size:7.5pt; }
 .quote-a4 .a4-note{ margin:1.5mm 0 0; white-space:pre-wrap; font-size:7.5pt; }
